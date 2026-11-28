@@ -3,8 +3,8 @@
 ![Three built-in phosphor themes — Amber CRT, Green Phosphor, Mono IBM](screenshot-system-stats.png)
 
 A local [OpenCode](https://opencode.ai) plugin that renders a real-time system
-stats panel **directly in the OpenCode TUI** — VRAM, RAM, CPU load, and GPU/CPU
-temperature — as a floating overlay you can drop in any corner of the screen.
+stats panel **directly in the OpenCode TUI** — VRAM, RAM, CPU load, disk usage,
+network throughput, and GPU/CPU temperature — as a floating overlay you can drop in any corner of the screen.
 Refresh rate and palette are configurable, and you can add your own themes with
 plain YAML files.
 
@@ -17,6 +17,10 @@ plain YAML files.
 - **CPU load %** and temperature — CPU temp is read cross-platform:
   LibreHardwareMonitor over HTTP on WSL2/Windows, `systeminformation` on bare
   Linux/macOS, sysfs as a last resort. Renders `—` when nothing exposes a sensor.
+- **Disk usage** — one row per real filesystem mount (pseudo filesystems and
+  tiny WSL-internal mounts filtered out), with used % / used / total.
+- **Network throughput** — aggregate rx/tx bytes/sec across non-loopback
+  interfaces (sampled twice ~150 ms apart).
 - **Configurable refresh rate** (`200 / 500 / 1000 / 2000 / 5000` ms), persisted.
 - **Floating overlay** with six anchors (corners + top/bottom centre).
 - **Three phosphor themes** (`amber`, `green`, `mono`) + [custom themes](#themes)

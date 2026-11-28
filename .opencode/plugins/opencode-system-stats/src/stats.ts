@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"
-import type { Stats } from "./rpc.js"
+import type { Stats, DiskInfo, NetInfo } from "./rpc.js"
 
 /**
  * Host-side data collection for the system-stats plugin.
@@ -295,15 +295,94 @@ async function readCpuTemp(signal?: AbortSignal): Promise<number | null> {
   return readCpuTempSysfs()
 }
 
+
+// --- Disks: df -P -B1 (POSIX, one block per byte) ----------------------------
+//
+// Pseudo filesystems (tmpfs, devtmpfs, overlay, rootfs, WSL-internal "none",
+// drivers, etc.) are filtered out so the panel shows only real mounts.
+const PSEUDO_FS = /^(none|rootfs|drivers|tmpfs|devtmpfs|overlay|squashfs|efivarfs|cgroup|cgroup2|proc|sysfs|devpts|mqueue|shm|pstore|debugfs|tracefs|configfs|fusectl|binfmt_misc|rpc_pipefs|autofs|nsfs|bpf|hugetlbfs|securityfs|selinuxfs|ramfs|fuse|wsl|wslg|init)$/i
+
+function readDisks(signal?: AbortSignal): DiskInfo[] {
+  try {
+    const out = run("df", ["-P", "-B1"], signal)
+    const lines = out.trim().split("\n").slice(1)
+    const disks: DiskInfo[] = []
+    for (const line of lines) {
+      const parts = line.trim().split(/\s+/)
+      if (parts.length < 6) continue
+      const [fs, total, used, avail, pct, ...mountParts] = parts
+      const mount = mountParts.join(" ")
+      if (!mount || PSEUDO_FS.test(fs)) continue
+      const totalBytes = parseInt(total, 10) || 0
+      const usedBytes = parseInt(used, 10) || 0
+      const freeBytes = parseInt(avail, 10) || 0
+      const usedPct = parseInt(pct, 10) || 0
+      if (totalBytes <= 0) continue
+      // Skip tiny WSL-internal mounts (e.g. /usr/src/linux-headers-*) — they
+      // are not real user-facing storage and only add noise to the panel.
+      if (totalBytes < 1024 ** 3) continue
+      disks.push({ mount, totalBytes, usedBytes, freeBytes, usedPct })
+    }
+    return disks
+  } catch {
+    return []
+  }
+}
+
+// --- Network: /proc/net/dev, sampled twice -----------------------------------
+//
+// Sums rx/tx bytes across every non-loopback interface. Two samples ~150ms
+// apart give bytes/sec. Loopback is excluded (it is not real traffic).
+function readNetBytes(): { rx: number; tx: number } {
+  try {
+    const text = readFileSync("/proc/net/dev", "utf8")
+    let rx = 0
+    let tx = 0
+    for (const line of text.split("\n").slice(2)) {
+      const m = line.match(/^\s*(\S+):\s*(.*)$/)
+      if (!m) continue
+      const iface = m[1].replace(/:$/, "")
+      if (iface === "lo") continue
+      const fields = m[2].trim().split(/\s+/)
+      if (fields.length < 9) continue
+      rx += parseInt(fields[0], 10) || 0
+      tx += parseInt(fields[8], 10) || 0
+    }
+    return { rx, tx }
+  } catch {
+    return { rx: 0, tx: 0 }
+  }
+}
+
+async function readNet(signal?: AbortSignal): Promise<NetInfo> {
+  try {
+    const a = readNetBytes()
+    await sleep(150)
+    if (signal?.aborted) return { rxBps: 0, txBps: 0 }
+    const b = readNetBytes()
+    const dt = 0.15
+    return {
+      rxBps: Math.max(0, Math.round((b.rx - a.rx) / dt)),
+      txBps: Math.max(0, Math.round((b.tx - a.tx) / dt)),
+    }
+  } catch {
+    return { rxBps: 0, txBps: 0 }
+  }
+}
+
 export async function collectStats(signal?: AbortSignal): Promise<Stats> {
   const gpu = readGpu(signal)
   const ram = readRam()
+  const disks = readDisks(signal)
   const temp = await readCpuTemp(signal)
   const load = await readCpuLoad(signal)
+  const net = await readNet(signal)
   return {
     ram,
     cpu: { loadPct: Math.round(load * 10) / 10, tempC: temp },
     gpu,
+    disks,
+    net,
     collectedAt: Date.now(),
   }
 }
@@ -312,4 +391,13 @@ export async function collectStats(signal?: AbortSignal): Promise<Stats> {
 export function formatGB(bytes: number): string {
   if (!bytes) return "—"
   return `${(bytes / 1024 ** 3).toFixed(2)} GB`
+}
+
+/** Format bytes/sec as human-readable rate (e.g. "1.2 MB/s"). */
+export function formatBps(bytesPerSec: number): string {
+  if (!bytesPerSec) return "—"
+  if (bytesPerSec < 1024) return `${bytesPerSec} B/s`
+  if (bytesPerSec < 1024 ** 2) return `${(bytesPerSec / 1024).toFixed(1)} KB/s`
+  if (bytesPerSec < 1024 ** 3) return `${(bytesPerSec / 1024 ** 2).toFixed(1)} MB/s`
+  return `${(bytesPerSec / 1024 ** 3).toFixed(2)} GB/s`
 }

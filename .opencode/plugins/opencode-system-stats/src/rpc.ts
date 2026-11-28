@@ -18,7 +18,24 @@ export interface Stats {
     tempC: number | null
     utilPct: number
   }
+  disks: DiskInfo[]
+  net: NetInfo
   collectedAt: number
+}
+
+/** One real filesystem mount (pseudo filesystems filtered out). */
+export interface DiskInfo {
+  mount: string
+  totalBytes: number
+  usedBytes: number
+  freeBytes: number
+  usedPct: number
+}
+
+/** Aggregate network throughput across non-loopback interfaces. */
+export interface NetInfo {
+  rxBps: number
+  txBps: number
 }
 
 /**
@@ -99,9 +116,33 @@ export const Stats = Rpc.define({
             required: ["name", "usedMiB", "totalMiB", "tempC", "utilPct"],
             additionalProperties: false,
           },
+          disks: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                mount: { type: "string" },
+                totalBytes: { type: "number" },
+                usedBytes: { type: "number" },
+                freeBytes: { type: "number" },
+                usedPct: { type: "number" },
+              },
+              required: ["mount", "totalBytes", "usedBytes", "freeBytes", "usedPct"],
+              additionalProperties: false,
+            },
+          },
+          net: {
+            type: "object",
+            properties: {
+              rxBps: { type: "number" },
+              txBps: { type: "number" },
+            },
+            required: ["rxBps", "txBps"],
+            additionalProperties: false,
+          },
           collectedAt: { type: "number" },
         },
-        required: ["ram", "cpu", "gpu", "collectedAt"],
+        required: ["ram", "cpu", "gpu", "disks", "net", "collectedAt"],
         additionalProperties: false,
       },
     },

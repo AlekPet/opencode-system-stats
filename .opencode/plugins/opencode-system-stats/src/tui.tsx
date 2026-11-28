@@ -1,4 +1,5 @@
 import {
+  For,
   Show,
   createSignal,
   createEffect,
@@ -12,7 +13,7 @@ import { TextAttributes } from "@opentui/core";
 import { Plugin, usePlugin } from "@opencode/plugin/tui";
 import { Stats } from "./rpc.js";
 import type { Stats as StatsSnapshot, CustomTheme } from "./rpc.js";
-import { formatGB } from "./stats.js";
+import { formatGB, formatBps } from "./stats.js";
 
 const PRESETS = [
   { value: 200, label: "200 ms" },
@@ -799,6 +800,11 @@ function Panel(props: {
       `  Free ${formatGB(snap.ram?.freeBytes)}`,
       `CPU    ${Math.round(snap.cpu?.loadPct ?? 0)}%`,
       `  Temp ${fmtTemp(snap.cpu?.tempC)}`,
+      ...(snap.disks ?? []).map(
+        (d) =>
+          `DISK  ${d.mount}  ${Math.round(d.usedPct)}%  ${formatGB(d.usedBytes)} / ${formatGB(d.totalBytes)}`
+      ),
+      `NET   ↓ ${formatBps(snap.net?.rxBps ?? 0)}  ↑ ${formatBps(snap.net?.txBps ?? 0)}`,
     ];
     return Math.max(BASE_MIN_COLS, ...lines.map((l) => l.length));
   };
@@ -818,13 +824,17 @@ function Panel(props: {
       MAX_COLS
     )
   );
-  // 9 content rows (GPU 4 + RAM 2 + CPU 2 + footer 1), the bordered frame,
-  // vertical padding and the 8 section margins (top+bottom on 4 boxes). Values
-  // never wrap because the width always fits the widest line, so this is exact
-  // enough to keep bottom-anchored placements on-screen.
-  const rows = createMemo(
-    () => 9 + padding() * 2 + FRAME + sectionGap() * 8
-  );
+  // Content rows: GPU 4 + RAM 2 + CPU 2 + DISK (one per mount) + NET 1 +
+  // footer 1. The bordered frame, vertical padding and the section margins
+  // (top+bottom on each box) are added on top. Values never wrap because the
+  // width always fits the widest line, so this is exact enough to keep
+  // bottom-anchored placements on-screen.
+  const rows = createMemo(() => {
+    const diskCount = (latest()?.disks ?? []).length;
+    const contentRows = 4 + 2 + 2 + diskCount + 1 + 1;
+    const sectionCount = 4 + (diskCount > 0 ? 1 : 0) + 1; // GPU, RAM, CPU, DISK?, NET, footer
+    return contentRows + padding() * 2 + FRAME + sectionGap() * sectionCount * 2;
+  });
 
   // Report the live footprint so the settings dialog can resolve the opposite
   // edge for the right/centre/bottom corner presets.
@@ -922,6 +932,27 @@ function Panel(props: {
                 accent={severity(safeGetNull(latest(), "cpu.tempC"), 80, 95)}
               />
             </box>
+            <Show when={(latest()?.disks ?? []).length > 0}>
+              <box flexDirection="column" gap={0} marginY={sectionGap()}>
+                <For each={latest()?.disks ?? []}>
+                  {(d) => (
+                    <StatRow
+                      label={`DISK ${d.mount}`}
+                      value={`${Math.round(d.usedPct)}%  ${formatGB(d.usedBytes)} / ${formatGB(d.totalBytes)}`}
+                      accent={severity(d.usedPct, 80, 95)}
+                    />
+                  )}
+                </For>
+              </box>
+            </Show>
+
+            <box flexDirection="column" gap={0} marginY={sectionGap()}>
+              <StatRow
+                label="NET"
+                value={`↓ ${formatBps(safeGet(latest(), "net.rxBps", 0))}  ↑ ${formatBps(safeGet(latest(), "net.txBps", 0))}`}
+              />
+            </box>
+
             <box
               marginY={sectionGap()}
               flexDirection="row"
