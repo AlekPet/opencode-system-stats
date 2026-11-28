@@ -53,7 +53,7 @@ interface ThemeEntry {
 
 // Built-in phosphor palettes. User themes are merged into the mutable `THEMES`
 // below at setup(), so built-ins and custom share one code path (palette(),
-// applyTheme(), the SettingsBody chips all read `THEMES`/`THEME_NAMES`).
+// applyTheme(), the SettingsBody chips all read `THEMES`/`themeNames()`).
 const BUILTIN_THEMES: Record<ThemeName, ThemeEntry> = {
   amber: {
     label: "Amber CRT",
@@ -100,9 +100,9 @@ const BUILTIN_THEMES: Record<ThemeName, ThemeEntry> = {
 // the selector and chips see the final contents.
 const THEMES: Record<string, ThemeEntry> = { ...BUILTIN_THEMES };
 
-// Names of every available theme (built-ins + custom). Seeded to the built-ins;
-// re-derived once after the setup() merge so user themes appear too.
-let THEME_NAMES: string[] = Object.keys(BUILTIN_THEMES);
+// Names of every available theme (built-ins + custom). Built-ins are a
+// constant; custom names are tracked in a Solid signal inside setup() so the
+// settings chips re-render once the async RPC load completes.
 
 // Panel density presets. A terminal gives every glyph a fixed cell size, so a
 // plugin cannot shrink the text itself — "density" shrinks/grows the window
@@ -223,14 +223,15 @@ function applyRefreshRate(
 function applyTheme(
   context: ReturnType<typeof usePlugin>,
   themeName: () => string,
-  setTheme: (name: string) => void
+  setTheme: (name: string) => void,
+  themeNames: () => string[]
 ) {
   return context.ui.dialog
     .select({
       title: "System stats theme",
       // `current` must match an option `value` (not its title) to highlight.
       current: themeName(),
-      options: THEME_NAMES.map((name) => ({
+      options: themeNames().map((name) => ({
         title: THEMES[name]?.label ?? name,
         value: name,
       })),
@@ -406,6 +407,14 @@ export default Plugin.define({
       context.location ?? context.data.location.default();
     const setupLocation = liveLocation();
 
+    // Custom theme names, reactive so the settings chips re-render once the
+    // async RPC load completes. Built-ins are always present.
+    const [customThemeNames, setCustomThemeNames] = createSignal<string[]>([]);
+    const themeNames = (): string[] => [
+      ...Object.keys(BUILTIN_THEMES),
+      ...customThemeNames(),
+    ];
+
     // Load user custom themes from SYSTEM_STATS_THEME_DIR via the server half.
     // Called ONCE here (not in the tick loop): the set is stable for the
     // session and only needed to populate the selector. RPC is location-scoped,
@@ -431,7 +440,11 @@ export default Plugin.define({
             );
           }
         }
-        THEME_NAMES = Object.keys(THEMES);
+        setCustomThemeNames(
+          Object.keys(THEMES).filter(
+            (n) => !(n in BUILTIN_THEMES)
+          )
+        );
       }
     } catch (err) {
       console.warn(
@@ -555,7 +568,7 @@ export default Plugin.define({
           palette: true,
           slash: { name: "system-stats-theme" },
           run: () => {
-            void applyTheme(context, themeName, setTheme);
+            void applyTheme(context, themeName, setTheme, themeNames);
           },
         },
       ],
@@ -607,6 +620,7 @@ export default Plugin.define({
           <SettingsBody
             themeName={themeName}
             setTheme={setTheme}
+            themeNames={themeNames}
             density={density}
             setDensity={setDensity}
             metrics={panelMetrics}
@@ -1060,6 +1074,7 @@ function Stepper(props: {
 function SettingsBody(props: {
   themeName: () => string;
   setTheme: (name: string) => void;
+  themeNames: () => string[];
   density: () => Density;
   setDensity: (v: Density) => void;
   metrics: () => { cols: number; rows: number };
@@ -1146,7 +1161,7 @@ function SettingsBody(props: {
       <box flexDirection="column" gap={0}>
         <text fg={palette().base} attributes={TextAttributes.BOLD}>Theme</text>
         <box flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={0}>
-          {THEME_NAMES.map((name) => (
+          {props.themeNames().map((name) => (
             <Option
               label={THEMES[name]?.label ?? name}
               active={name === props.themeName()}
