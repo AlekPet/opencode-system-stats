@@ -1155,8 +1155,12 @@ function Stepper(props: {
   label: string;
   value: number;
   onChange: (v: number) => void;
+  // Optional upper bound (cells). When set, the + button is disabled at the
+  // edge so the panel can't be pushed off-screen.
+  max?: number;
 }) {
   const palette = useContext(paletteCtx);
+  const atMax = () => props.max !== undefined && props.value >= props.max;
   return (
     <box flexDirection="row" alignItems="center" columnGap={0}>
       <text fg={palette().muted} marginTop={0}>
@@ -1173,11 +1177,13 @@ function Stepper(props: {
         <text fg={palette().base}>{props.value}</text>
       </box>
       <box
-        onMouseUp={() => props.onChange(props.value + 1)}
+        onMouseUp={() => {
+          if (!atMax()) props.onChange(props.value + 1);
+        }}
         paddingX={1}
         marginLeft={1}
       >
-        <text fg={palette().base}>+</text>
+        <text fg={atMax() ? palette().muted : palette().base}>+</text>
       </box>
     </box>
   );
@@ -1349,11 +1355,13 @@ function SettingsBody(props: {
               label="Left"
               value={props.posLeft()}
               onChange={props.setPosLeft}
+              max={Math.max(0, terminal().width - props.metrics().cols)}
             />
             <Stepper
               label="Top"
               value={props.posTop()}
               onChange={props.setPosTop}
+              max={Math.max(0, terminal().height - props.metrics().rows)}
             />
           </box>
         </box>
