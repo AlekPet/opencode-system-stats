@@ -1,4 +1,5 @@
-import { spawnSync } from "node:child_process"
+import { execFile } from "node:child_process"
+import { promisify } from "node:util"
 import { readFileSync } from "node:fs"
 import type { Stats, DiskInfo, NetInfo } from "./rpc.js"
 
@@ -15,16 +16,24 @@ import type { Stats, DiskInfo, NetInfo } from "./rpc.js"
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
-function run(cmd: string, args: string[], signal: AbortSignal | undefined, timeoutMs = 5000): string {
-  const res = spawnSync(cmd, args, {
-    encoding: "utf8",
+const execFileAsync = promisify(execFile)
+
+/**
+ * Run a command and resolve its stdout. Async (promisified `execFile`) so the
+ * event loop is never blocked by a synchronous spawn — the GPU read must not
+ * stall the RPC server's tick loop.
+ */
+async function run(
+  cmd: string,
+  args: string[],
+  signal: AbortSignal | undefined,
+  timeoutMs = 5000,
+): Promise<string> {
+  const { stdout } = await execFileAsync(cmd, args, {
     timeout: timeoutMs,
     signal,
-    stdio: ["ignore", "pipe", "ignore"],
   })
-  if (res.error) throw res.error
-  if (res.status !== 0) throw new Error(`${cmd} exited with ${res.status}`)
-  return res.stdout
+  return stdout
 }
 
 function parseMiB(raw: string): number {
@@ -57,10 +66,10 @@ interface CpuInfo {
  *   --format=csv
  * Plain CSV (no noheader/nounit modifiers — those are rejected). Split on ",".
  */
-function readGpu(signal?: AbortSignal): GpuInfo {
+async function readGpu(signal?: AbortSignal): Promise<GpuInfo> {
   const empty: GpuInfo = { name: null, usedMiB: 0, totalMiB: 0, tempC: null, utilPct: 0 }
   try {
-    const out = run(
+    const out = await run(
       "nvidia-smi",
       [
         "--query-gpu=name,memory.used,memory.total,temperature.gpu,utilization.gpu",
@@ -103,9 +112,8 @@ function readRam(): RamInfo {
       return m ? parseInt(m[1], 10) : 0
     }
     const total = get("MemTotal")
-    const memFree = get("MemFree")
-    const available = get("MemAvailable") || memFree
-    const used = total > available ? total - available : total - memFree
+    const available = get("MemAvailable") || get("MemFree")
+    const used = Math.max(0, total - available)
     return { totalBytes: total * 1024, usedBytes: used * 1024, freeBytes: available * 1024 }
   } catch {
     return empty
@@ -168,12 +176,12 @@ interface LhmSensor {
 // subnet). Otherwise try loopback (mirrored networking on Win11 22H2+) and the
 // WSL default gateway (NAT mode) — on this host the gateway (172.25.192.1)
 // answers :8085, reaching LHM on Windows.
-function lhmHosts(): string[] {
+async function lhmHosts(): Promise<string[]> {
   const explicit = process.env.SYSTEM_STATS_LHM_HOST?.trim()
   if (explicit) return [explicit]
   const hosts = ["localhost"]
   try {
-    const out = run("ip", ["route", "show", "default"], undefined)
+    const out = await run("ip", ["route", "show", "default"], undefined)
     const gw = out.match(/default via (\S+)/)?.[1]
     if (gw) hosts.push(gw)
   } catch {
@@ -183,7 +191,7 @@ function lhmHosts(): string[] {
 }
 
 async function fetchLhm(signal?: AbortSignal): Promise<LhmNode | null> {
-  for (const host of lhmHosts()) {
+  for (const host of await lhmHosts()) {
     const url = `http://${host}:8085/data.json`
     try {
       // A short per-host timeout so a down/unreachable LHM never stalls the
@@ -302,9 +310,9 @@ async function readCpuTemp(signal?: AbortSignal): Promise<number | null> {
 // drivers, etc.) are filtered out so the panel shows only real mounts.
 const PSEUDO_FS = /^(none|rootfs|drivers|tmpfs|devtmpfs|overlay|squashfs|efivarfs|cgroup|cgroup2|proc|sysfs|devpts|mqueue|shm|pstore|debugfs|tracefs|configfs|fusectl|binfmt_misc|rpc_pipefs|autofs|nsfs|bpf|hugetlbfs|securityfs|selinuxfs|ramfs|fuse|wsl|wslg|init)$/i
 
-function readDisks(signal?: AbortSignal): DiskInfo[] {
+async function readDisks(signal?: AbortSignal): Promise<DiskInfo[]> {
   try {
-    const out = run("df", ["-P", "-B1"], signal)
+    const out = await run("df", ["-P", "-B1"], signal)
     const lines = out.trim().split("\n").slice(1)
     const disks: DiskInfo[] = []
     for (const line of lines) {
@@ -371,9 +379,9 @@ async function readNet(signal?: AbortSignal): Promise<NetInfo> {
 }
 
 export async function collectStats(signal?: AbortSignal): Promise<Stats> {
-  const gpu = readGpu(signal)
+  const gpu = await readGpu(signal)
   const ram = readRam()
-  const disks = readDisks(signal)
+  const disks = await readDisks(signal)
   const temp = await readCpuTemp(signal)
   const load = await readCpuLoad(signal)
   const net = await readNet(signal)
