@@ -1456,7 +1456,6 @@ function SettingsBody(props: {
         flexDirection="row"
         justifyContent="center"
         paddingX={1}
-        paddingY={1}
         marginTop={1}
         border
         borderStyle="single"
