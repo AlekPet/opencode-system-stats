@@ -321,6 +321,10 @@ export default Plugin.define({
         showCpu: true as boolean,
         showDisks: true as boolean,
         showNet: true as boolean,
+        // Auto-start the overlay on opencode launch. Defaults to off (panel
+        // opened on demand via /system-stats); older records fall back to
+        // `false` below.
+        autoStart: false as boolean,
       },
     });
     // Persisted theme name. `settings` is a reactive Solid store, so `theme` is
@@ -398,9 +402,18 @@ export default Plugin.define({
       setSettings((draft) => {
         draft.showNet = v;
       });
+    // Auto-start the overlay on launch. Read as an accessor so Solid tracks
+    // it; older records without the field fall back to `false` (panel opened
+    // on demand).
+    const autoStart = (): boolean => (settings.autoStart as boolean | undefined) ?? false;
+    const setAutoStart = (v: boolean) =>
+      setSettings((draft) => {
+        draft.autoStart = v;
+      });
     // Whether the floating overlay is visible. Ephemeral (not persisted): the
     // panel is opened on demand via /system-stats, like the DebugOverlay.
-    const [visible, setVisible] = createSignal(false);
+    // When auto-start is enabled, the panel opens on launch.
+    const [visible, setVisible] = createSignal(autoStart());
     // Live panel footprint (cols×rows in cells), reported by the rendered Panel.
     // The settings dialog reads it to resolve the opposite edge for the
     // right/centre/bottom corner presets — those offsets depend on the panel's
@@ -675,6 +688,8 @@ export default Plugin.define({
             setShowDisks={setShowDisks}
             showNet={showNet}
             setShowNet={setShowNet}
+            autoStart={autoStart}
+            setAutoStart={setAutoStart}
           />
         </paletteCtx.Provider>
       ));
@@ -1219,6 +1234,8 @@ function SettingsBody(props: {
   setShowDisks: (v: boolean) => void;
   showNet: () => boolean;
   setShowNet: (v: boolean) => void;
+  autoStart: () => boolean;
+  setAutoStart: (v: boolean) => void;
 }) {
   const context = usePlugin();
   const palette = useContext(paletteCtx);
@@ -1396,6 +1413,18 @@ function SettingsBody(props: {
             label="NET"
             active={props.showNet()}
             onToggle={() => props.setShowNet(!props.showNet())}
+          />
+        </box>
+      </box>
+
+      {/* Auto-start — open the panel on launch. */}
+      <box flexDirection="column" gap={0}>
+        <text fg={palette().base} attributes={TextAttributes.BOLD}>Auto-start</text>
+        <box flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={0}>
+          <Toggle
+            label="Open on launch"
+            active={props.autoStart()}
+            onToggle={() => props.setAutoStart(!props.autoStart())}
           />
         </box>
       </box>
