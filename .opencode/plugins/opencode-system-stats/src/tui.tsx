@@ -1249,6 +1249,27 @@ function SettingsBody(props: {
   // Which corner the current offsets sit nearest to, so that chip can be
   // highlighted. The offsets are the source of truth; this is just a display
   // hint derived from them.
+  // Reset all settings to the defaults: compact size, green phosphor theme,
+  // bottom-right corner, all sections visible except DISK and NET, 1000 ms
+  // refresh, auto-start off. Position is resolved against the live terminal
+  // size and panel footprint (same as the corner presets).
+  const resetToDefaults = () => {
+    const { cols, rows } = props.metrics();
+    const { width, height } = terminal();
+    const off = cornerOffsets("bottom-right", cols, rows, width, height);
+    props.setRefreshMs(1000);
+    props.setTheme("green");
+    props.setDensity("compact");
+    props.setPosLeft(off.posLeft);
+    props.setPosTop(off.posTop);
+    props.setShowGpu(true);
+    props.setShowRam(true);
+    props.setShowCpu(true);
+    props.setShowDisks(false);
+    props.setShowNet(false);
+    props.setAutoStart(false);
+  };
+
   const currentCorner = (): Corner => {
     const { cols, rows } = props.metrics();
     const { width, height } = terminal();
@@ -1427,6 +1448,22 @@ function SettingsBody(props: {
             onToggle={() => props.setAutoStart(!props.autoStart())}
           />
         </box>
+      </box>
+
+      {/* Reset to defaults — compact size, green phosphor, bottom-right,
+           all sections except DISK/NET, 1000 ms, auto-start off. */}
+      <box
+        flexDirection="row"
+        justifyContent="center"
+        paddingX={1}
+        paddingY={1}
+        marginTop={1}
+        border
+        borderStyle="single"
+        borderColor={palette().border}
+        onMouseUp={resetToDefaults}
+      >
+        <text fg={palette().accent} attributes={TextAttributes.BOLD}>↺ Reset to defaults</text>
       </box>
     </box>
   );
