@@ -22,7 +22,15 @@ plain YAML files.
 - **Network throughput** — aggregate rx/tx bytes/sec across non-loopback
   interfaces (sampled twice ~150 ms apart).
 - **Configurable refresh rate** (`200 / 500 / 1000 / 2000 / 5000` ms), persisted.
-- **Floating overlay** with six anchors (corners + top/bottom centre).
+- **Floating overlay** with six anchors (corners + top/bottom centre) plus a
+  free custom position (stepper, clamped to the screen edge).
+- **Panel density** (`compact` / `normal` / `spacious`), persisted.
+- **Show/hide toggles** for each stat section (GPU, RAM, CPU, DISK, NET) —
+  hidden sections are removed from the panel and its footprint.
+- **Auto-start** — optionally open the panel on OpenCode launch.
+- **Reset to defaults** — one click restores compact size, green phosphor,
+  bottom-right corner, GPU/RAM/CPU visible (DISK/NET hidden), 1000 ms refresh,
+  auto-start off.
 - **Three phosphor themes** (`amber`, `green`, `mono`) + [custom themes](#themes)
   via YAML.
 
@@ -49,7 +57,11 @@ Slash commands (also reachable from the panel footer):
 - `/system-stats` — toggle the overlay open/closed
 - `/system-stats-refresh` — change the refresh rate
 - `/system-stats-theme` — switch palette (built-ins + your custom themes)
-- `/system-stats-position` — move the overlay to a different anchor
+- `/system-stats-position` — open the unified settings dialog
+
+The settings dialog (`/system-stats-position`) edits everything in one place:
+refresh rate, theme, density, position (six anchors + free custom position),
+per-section show/hide toggles, auto-start, and a **Reset to defaults** button.
 
 ## Themes
 

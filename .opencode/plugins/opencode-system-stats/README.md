@@ -15,7 +15,15 @@ TUI, with a configurable refresh rate.
 - **Configurable refresh rate** via a select dialog
   (`200 / 500 / 1000 / 2000 / 5000` ms), persisted across sessions.
 - **Floating overlay** that can sit in any corner or at the top/bottom centre of
-  the screen (six anchors, persisted), like the built-in debug overlay.
+  the screen (six anchors), or at a free custom position (stepper, clamped to
+  the screen edge) — persisted, like the built-in debug overlay.
+- **Panel density** (`compact` / `normal` / `spacious`), persisted.
+- **Show/hide toggles** for each stat section (GPU, RAM, CPU, DISK, NET) —
+  hidden sections are removed from the panel and its footprint.
+- **Auto-start** — optionally open the panel on OpenCode launch.
+- **Reset to defaults** — one click restores compact size, green phosphor,
+  bottom-right corner, GPU/RAM/CPU visible (DISK/NET hidden), 1000 ms refresh,
+  auto-start off.
 - **Three phosphor themes** (`amber`, `green`, `mono`), persisted. Add your own
   with YAML files (see [Custom themes](#custom-themes-yaml)).
 - Graceful degradation: any field that can't be read falls back to a safe
@@ -102,11 +110,32 @@ To quickly get started with the system stats plugin:
    - `/system-stats-refresh` - Change the refresh rate (200/500/1000/2000/5000 ms)
    - `/system-stats-theme` - Switch between amber, green, or mono themes
       (plus any [custom themes](#custom-themes-yaml))
-   - `/system-stats-position` - Move the overlay to different screen positions
+   - `/system-stats-position` - Open the unified settings dialog
+
+   The settings dialog edits everything in one place: refresh rate, theme,
+   density, position (six anchors + free custom position), per-section show/hide
+   toggles, auto-start, and a **Reset to defaults** button.
 
 4. **To see the stats panel**, type `/system-stats` in the command palette (Ctrl+P) or use the slash command directly
 
 5. **Customize your experience** by using the commands above or clicking on the footer of the panel which also opens the refresh rate selector
+
+## Settings
+
+`/system-stats-position` opens a single unified settings dialog. Everything is
+persisted across sessions (stored in the `system-stats` storage store):
+
+- **Refresh rate** — `200 / 500 / 1000 / 2000 / 5000` ms.
+- **Theme** — built-ins (`amber`, `green`, `mono`) plus any [custom themes](#custom-themes-yaml).
+- **Density** — `compact` / `normal` / `spacious` (panel padding/spacing).
+- **Position** — six anchors (four corners + top/bottom centre) or a free
+  custom position via the `[-] N [+]` steppers (clamped to the screen edge).
+- **Sections** — show/hide toggles for GPU, RAM, CPU, DISK and NET. Hidden
+  sections are removed from the panel and its footprint.
+- **Auto-start** — open the panel on OpenCode launch (default: off).
+- **Reset to defaults** — one click restores compact size, green phosphor,
+  bottom-right corner, GPU/RAM/CPU visible (DISK/NET hidden), 1000 ms refresh,
+  auto-start off.
 
 ## How it works
 
