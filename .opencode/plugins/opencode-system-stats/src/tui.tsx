@@ -314,6 +314,13 @@ export default Plugin.define({
         // by the old percent-based Size control (see `density` below).
         scale: 100 as number,
         density: "spacious" as Density,
+        // Visibility toggles for each stat section. Defaults to all visible;
+        // older records without these fields fall back to `true` below.
+        showGpu: true as boolean,
+        showRam: true as boolean,
+        showCpu: true as boolean,
+        showDisks: true as boolean,
+        showNet: true as boolean,
       },
     });
     // Persisted theme name. `settings` is a reactive Solid store, so `theme` is
@@ -362,6 +369,34 @@ export default Plugin.define({
     const setDensity = (value: Density) =>
       setSettings((draft) => {
         draft.density = value;
+      });
+    // Visibility toggles for each stat section. Read as accessors so Solid
+    // tracks them; fall back to `true` for records written before the fields
+    // existed (all sections visible by default).
+    const showGpu = (): boolean => (settings.showGpu as boolean | undefined) ?? true;
+    const setShowGpu = (v: boolean) =>
+      setSettings((draft) => {
+        draft.showGpu = v;
+      });
+    const showRam = (): boolean => (settings.showRam as boolean | undefined) ?? true;
+    const setShowRam = (v: boolean) =>
+      setSettings((draft) => {
+        draft.showRam = v;
+      });
+    const showCpu = (): boolean => (settings.showCpu as boolean | undefined) ?? true;
+    const setShowCpu = (v: boolean) =>
+      setSettings((draft) => {
+        draft.showCpu = v;
+      });
+    const showDisks = (): boolean => (settings.showDisks as boolean | undefined) ?? true;
+    const setShowDisks = (v: boolean) =>
+      setSettings((draft) => {
+        draft.showDisks = v;
+      });
+    const showNet = (): boolean => (settings.showNet as boolean | undefined) ?? true;
+    const setShowNet = (v: boolean) =>
+      setSettings((draft) => {
+        draft.showNet = v;
       });
     // Whether the floating overlay is visible. Ephemeral (not persisted): the
     // panel is opened on demand via /system-stats, like the DebugOverlay.
@@ -630,6 +665,16 @@ export default Plugin.define({
             setPosTop={setPosTop}
             refreshMs={refreshMs}
             setRefreshMs={setRefreshMs}
+            showGpu={showGpu}
+            setShowGpu={setShowGpu}
+            showRam={showRam}
+            setShowRam={setShowRam}
+            showCpu={showCpu}
+            setShowCpu={setShowCpu}
+            showDisks={showDisks}
+            setShowDisks={setShowDisks}
+            showNet={showNet}
+            setShowNet={setShowNet}
           />
         </paletteCtx.Provider>
       ));
@@ -664,6 +709,11 @@ export default Plugin.define({
                 posLeft={posLeft}
                 posTop={posTop}
                 openSettings={openSettings}
+                showGpu={showGpu}
+                showRam={showRam}
+                showCpu={showCpu}
+                showDisks={showDisks}
+                showNet={showNet}
               />
             </Show>
           );
@@ -701,6 +751,11 @@ function Panel(props: {
   posLeft: () => number;
   posTop: () => number;
   openSettings: () => void;
+  showGpu: () => boolean;
+  showRam: () => boolean;
+  showCpu: () => boolean;
+  showDisks: () => boolean;
+  showNet: () => boolean;
 }) {
   const context = usePlugin();
   // One resize subscription for the whole panel. `useTerminalDimensions` returns
@@ -724,6 +779,12 @@ function Panel(props: {
   // Position is read (not set) here; setters live in the dialog.
   const posLeft = props.posLeft;
   const posTop = props.posTop;
+  // Visibility toggles — read as accessors so Solid tracks them.
+  const showGpu = props.showGpu;
+  const showRam = props.showRam;
+  const showCpu = props.showCpu;
+  const showDisks = props.showDisks;
+  const showNet = props.showNet;
 
   // Helper to safely get nested properties with fallbacks
   const safeGet = (obj: any, path: string, fallback: any = "—") => {
@@ -805,21 +866,40 @@ function Panel(props: {
   const contentCols = (): number => {
     const snap = latest();
     if (!snap) return BASE_MIN_COLS;
-    const lines = [
-      `GPU    ${safeString(snap.gpu?.name)}`,
-      `  VRAM ${safeString(snap.gpu?.usedMiB)} / ${safeString(snap.gpu?.totalMiB)} MiB`,
-      `  Util ${Math.round(snap.gpu?.utilPct ?? 0)}%`,
-      `  Temp ${fmtTemp(snap.gpu?.tempC)}`,
-      `RAM    ${formatGB(snap.ram?.usedBytes)} / ${formatGB(snap.ram?.totalBytes)}`,
-      `  Free ${formatGB(snap.ram?.freeBytes)}`,
-      `CPU    ${Math.round(snap.cpu?.loadPct ?? 0)}%`,
-      `  Temp ${fmtTemp(snap.cpu?.tempC)}`,
-      ...(snap.disks ?? []).flatMap((d) => [
-        `DISK  ${d.mount}  ${Math.round(d.usedPct)}%  ${formatGB(d.usedBytes)} / ${formatGB(d.totalBytes)}`,
-        `  Free ${formatGB(d.freeBytes)}`,
-      ]),
-      `NET   ↓ ${formatBps(snap.net?.rxBps ?? 0)}  ↑ ${formatBps(snap.net?.txBps ?? 0)}`,
-    ];
+    const lines: string[] = [];
+    if (showGpu()) {
+      lines.push(
+        `GPU    ${safeString(snap.gpu?.name)}`,
+        `  VRAM ${safeString(snap.gpu?.usedMiB)} / ${safeString(snap.gpu?.totalMiB)} MiB`,
+        `  Util ${Math.round(snap.gpu?.utilPct ?? 0)}%`,
+        `  Temp ${fmtTemp(snap.gpu?.tempC)}`,
+      );
+    }
+    if (showRam()) {
+      lines.push(
+        `RAM    ${formatGB(snap.ram?.usedBytes)} / ${formatGB(snap.ram?.totalBytes)}`,
+        `  Free ${formatGB(snap.ram?.freeBytes)}`,
+      );
+    }
+    if (showCpu()) {
+      lines.push(
+        `CPU    ${Math.round(snap.cpu?.loadPct ?? 0)}%`,
+        `  Temp ${fmtTemp(snap.cpu?.tempC)}`,
+      );
+    }
+    if (showDisks()) {
+      lines.push(
+        ...(snap.disks ?? []).flatMap((d) => [
+          `DISK  ${d.mount}  ${Math.round(d.usedPct)}%  ${formatGB(d.usedBytes)} / ${formatGB(d.totalBytes)}`,
+          `  Free ${formatGB(d.freeBytes)}`,
+        ]),
+      );
+    }
+    if (showNet()) {
+      lines.push(
+        `NET   ↓ ${formatBps(snap.net?.rxBps ?? 0)}  ↑ ${formatBps(snap.net?.txBps ?? 0)}`,
+      );
+    }
     return Math.max(BASE_MIN_COLS, ...lines.map((l) => l.length));
   };
   // Content width (before padding/frame) and the live panel footprint.
@@ -844,9 +924,14 @@ function Panel(props: {
   // width always fits the widest line, so this is exact enough to keep
   // bottom-anchored placements on-screen.
   const rows = createMemo(() => {
-    const diskCount = (latest()?.disks ?? []).length;
-    const contentRows = 4 + 2 + 2 + diskCount * 2 + 1 + 1;
-    const sectionCount = 4 + (diskCount > 0 ? 1 : 0) + 1; // GPU, RAM, CPU, DISK?, NET, footer
+    const snap = latest();
+    const gpuRows = showGpu() ? 4 : 0;
+    const ramRows = showRam() ? 2 : 0;
+    const cpuRows = showCpu() ? 2 : 0;
+    const diskRows = showDisks() ? (snap?.disks ?? []).length * 2 : 0;
+    const netRows = showNet() ? 1 : 0;
+    const contentRows = gpuRows + ramRows + cpuRows + diskRows + netRows + 1; // +1 footer
+    const sectionCount = [gpuRows, ramRows, cpuRows, diskRows, netRows, 1].filter(Boolean).length;
     return contentRows + padding() * 2 + FRAME + sectionGap() * sectionCount * 2;
   });
 
@@ -900,53 +985,59 @@ function Panel(props: {
             title={" " + safeString(THEMES[themeName()]?.label + " ")}
             onMouseUp={() => void openSettings()}
           >
-            <box flexDirection="column" gap={0} marginY={sectionGap()}>
-              <StatRow
-                label="GPU"
-                value={safeString(safeGet(latest(), "gpu.name"))}
-              />
-              <StatRow
-                label="  VRAM"
-                value={`${safeString(safeGet(latest(), "gpu.usedMiB"))} / ${safeString(safeGet(latest(), "gpu.totalMiB"))} MiB`}
-              />
-              <StatRow
-                label="  Util"
-                value={`${Math.round(safeGet(latest(), "gpu.utilPct", 0))}%`}
-                accent={severity(safeGetNull(latest(), "gpu.utilPct"), 80, 95)}
-              />
-              <StatRow
-                label="  Temp"
-                value={fmtTemp(safeGetNull(latest(), "gpu.tempC"))}
-                accent={severity(safeGetNull(latest(), "gpu.tempC"), 85, 95)}
-              />
-            </box>
+            <Show when={showGpu()}>
+              <box flexDirection="column" gap={0} marginY={sectionGap()}>
+                <StatRow
+                  label="GPU"
+                  value={safeString(safeGet(latest(), "gpu.name"))}
+                />
+                <StatRow
+                  label="  VRAM"
+                  value={`${safeString(safeGet(latest(), "gpu.usedMiB"))} / ${safeString(safeGet(latest(), "gpu.totalMiB"))} MiB`}
+                />
+                <StatRow
+                  label="  Util"
+                  value={`${Math.round(safeGet(latest(), "gpu.utilPct", 0))}%`}
+                  accent={severity(safeGetNull(latest(), "gpu.utilPct"), 80, 95)}
+                />
+                <StatRow
+                  label="  Temp"
+                  value={fmtTemp(safeGetNull(latest(), "gpu.tempC"))}
+                  accent={severity(safeGetNull(latest(), "gpu.tempC"), 85, 95)}
+                />
+              </box>
+            </Show>
 
-            <box flexDirection="column" gap={0} marginY={sectionGap()}>
-              <StatRow
-                label="RAM"
-                value={`${formatGB(safeGet(latest(), "ram.usedBytes"))} / ${formatGB(
-                  safeGet(latest(), "ram.totalBytes")
-                )}`}
-              />
-              <StatRow
-                label="  Free"
-                value={formatGB(safeGet(latest(), "ram.freeBytes"))}
-              />
-            </box>
+            <Show when={showRam()}>
+              <box flexDirection="column" gap={0} marginY={sectionGap()}>
+                <StatRow
+                  label="RAM"
+                  value={`${formatGB(safeGet(latest(), "ram.usedBytes"))} / ${formatGB(
+                    safeGet(latest(), "ram.totalBytes")
+                  )}`}
+                />
+                <StatRow
+                  label="  Free"
+                  value={formatGB(safeGet(latest(), "ram.freeBytes"))}
+                />
+              </box>
+            </Show>
 
-            <box flexDirection="column" gap={0} marginY={sectionGap()}>
-              <StatRow
-                label="CPU"
-                value={`${Math.round(safeGet(latest(), "cpu.loadPct", 0))}%`}
-                accent={severity(safeGetNull(latest(), "cpu.loadPct"), 80, 95)}
-              />
-              <StatRow
-                label="  Temp"
-                value={fmtTemp(safeGetNull(latest(), "cpu.tempC"))}
-                accent={severity(safeGetNull(latest(), "cpu.tempC"), 80, 95)}
-              />
-            </box>
-            <Show when={(latest()?.disks ?? []).length > 0}>
+            <Show when={showCpu()}>
+              <box flexDirection="column" gap={0} marginY={sectionGap()}>
+                <StatRow
+                  label="CPU"
+                  value={`${Math.round(safeGet(latest(), "cpu.loadPct", 0))}%`}
+                  accent={severity(safeGetNull(latest(), "cpu.loadPct"), 80, 95)}
+                />
+                <StatRow
+                  label="  Temp"
+                  value={fmtTemp(safeGetNull(latest(), "cpu.tempC"))}
+                  accent={severity(safeGetNull(latest(), "cpu.tempC"), 80, 95)}
+                />
+              </box>
+            </Show>
+            <Show when={showDisks() && (latest()?.disks ?? []).length > 0}>
               <box flexDirection="column" gap={0} marginY={sectionGap()}>
                 <For each={latest()?.disks ?? []}>
                   {(d) => (
@@ -966,12 +1057,14 @@ function Panel(props: {
               </box>
             </Show>
 
-            <box flexDirection="column" gap={0} marginY={sectionGap()}>
-              <StatRow
-                label="NET"
-                value={`↓ ${formatBps(safeGet(latest(), "net.rxBps", 0))}  ↑ ${formatBps(safeGet(latest(), "net.txBps", 0))}`}
-              />
-            </box>
+            <Show when={showNet()}>
+              <box flexDirection="column" gap={0} marginY={sectionGap()}>
+                <StatRow
+                  label="NET"
+                  value={`↓ ${formatBps(safeGet(latest(), "net.rxBps", 0))}  ↑ ${formatBps(safeGet(latest(), "net.txBps", 0))}`}
+                />
+              </box>
+            </Show>
 
             <box
               marginY={sectionGap()}
@@ -1018,6 +1111,32 @@ function Option(props: {
       paddingX={1}
       backgroundColor={props.active ? palette().accent : undefined}
       onMouseUp={props.onSelect}
+    >
+      <text
+        fg={props.active ? palette().bg : palette().muted}
+        attributes={props.active ? TextAttributes.BOLD : undefined}
+      >
+        {(props.active ? "▸ " : "  ") + props.label}
+      </text>
+    </box>
+  );
+}
+
+// A toggle chip for boolean settings (independent from single-select `Option`).
+// Clicking always flips the value; the active state is shown with an inverted
+// accent bar and a ▸ mark, just like `Option`.
+function Toggle(props: {
+  label: string;
+  active: boolean;
+  onToggle: () => void;
+}) {
+  const palette = useContext(paletteCtx);
+  return (
+    <box
+      width={26}
+      paddingX={1}
+      backgroundColor={props.active ? palette().accent : undefined}
+      onMouseUp={props.onToggle}
     >
       <text
         fg={props.active ? palette().bg : palette().muted}
@@ -1084,6 +1203,16 @@ function SettingsBody(props: {
   setPosTop: (v: number) => void;
   refreshMs: () => number;
   setRefreshMs: (ms: number) => void;
+  showGpu: () => boolean;
+  setShowGpu: (v: boolean) => void;
+  showRam: () => boolean;
+  setShowRam: (v: boolean) => void;
+  showCpu: () => boolean;
+  setShowCpu: (v: boolean) => void;
+  showDisks: () => boolean;
+  setShowDisks: (v: boolean) => void;
+  showNet: () => boolean;
+  setShowNet: (v: boolean) => void;
 }) {
   const context = usePlugin();
   const palette = useContext(paletteCtx);
@@ -1227,6 +1356,39 @@ function SettingsBody(props: {
               onChange={props.setPosTop}
             />
           </box>
+        </box>
+      </box>
+
+      {/* Sections — independent toggles for each stat section. Hidden sections
+           are removed from the panel (and its height/width) entirely. */}
+      <box flexDirection="column" gap={0}>
+        <text fg={palette().base} attributes={TextAttributes.BOLD}>Sections</text>
+        <box flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={0}>
+          <Toggle
+            label="GPU"
+            active={props.showGpu()}
+            onToggle={() => props.setShowGpu(!props.showGpu())}
+          />
+          <Toggle
+            label="RAM"
+            active={props.showRam()}
+            onToggle={() => props.setShowRam(!props.showRam())}
+          />
+          <Toggle
+            label="CPU"
+            active={props.showCpu()}
+            onToggle={() => props.setShowCpu(!props.showCpu())}
+          />
+          <Toggle
+            label="DISK"
+            active={props.showDisks()}
+            onToggle={() => props.setShowDisks(!props.showDisks())}
+          />
+          <Toggle
+            label="NET"
+            active={props.showNet()}
+            onToggle={() => props.setShowNet(!props.showNet())}
+          />
         </box>
       </box>
     </box>
