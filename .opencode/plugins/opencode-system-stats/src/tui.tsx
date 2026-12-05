@@ -463,44 +463,6 @@ export default Plugin.define({
       ...customThemeNames(),
     ];
 
-    // Load user custom themes from SYSTEM_STATS_THEME_DIR via the server half.
-    // Called ONCE here (not in the tick loop): the set is stable for the
-    // session and only needed to populate the selector. RPC is location-scoped,
-    // so the location travels in the second arg, like `stats()`. A location
-    // mismatch or RPC failure is non-fatal — fall back to built-ins. Invalid
-    // themes were already filtered + warned on the server side.
-    try {
-      const loaded = (await rpc().themes(
-        {},
-        { location: setupLocation },
-      )) as unknown as { themes?: CustomTheme[] };
-      if (loaded.themes) {
-        for (const t of loaded.themes) {
-          if (t && t.name && t.palette) {
-            THEMES[t.name] = {
-              label: t.label ?? t.name,
-              p: t.palette,
-            };
-          } else {
-            console.warn(
-              "[system-stats] ignoring malformed custom theme from server:",
-              t,
-            );
-          }
-        }
-        setCustomThemeNames(
-          Object.keys(THEMES).filter(
-            (n) => !(n in BUILTIN_THEMES)
-          )
-        );
-      }
-    } catch (err) {
-      console.warn(
-        "[system-stats] could not load custom themes, using built-ins:",
-        err,
-      );
-    }
-
     const candidateLocations = () => {
       const list = [setupLocation, liveLocation()].filter(
         (loc): loc is NonNullable<typeof loc> => loc != null
@@ -513,6 +475,58 @@ export default Plugin.define({
         return true;
       });
     };
+
+    // Load user custom themes from SYSTEM_STATS_THEME_DIR via the server half.
+    // RPC is location-scoped and the call is NOT in the tick loop. It used to
+    // try only `setupLocation` once: a failed call (service restarting, stale
+    // session location) left built-ins only for the whole TUI lifetime. Retry
+    // over the same candidate locations as `stats()` and re-run lazily when the
+    // theme selector / settings dialog opens, so it self-heals without a TUI
+    // restart. Invalid themes were already filtered on the server side.
+    const reloadThemes = async () => {
+      let lastError: unknown;
+      for (const loc of candidateLocations()) {
+        try {
+          const loaded = (await rpc().themes(
+            {},
+            { location: loc },
+          )) as unknown as { themes?: CustomTheme[] };
+          if (loaded.themes) {
+            for (const t of loaded.themes) {
+              if (t && t.name && t.palette) {
+                THEMES[t.name] = {
+                  label: t.label ?? t.name,
+                  p: t.palette,
+                };
+              } else {
+                console.warn(
+                  "[system-stats] ignoring malformed custom theme from server:",
+                  t,
+                );
+              }
+            }
+            setCustomThemeNames(
+              Object.keys(THEMES).filter(
+                (n) => !(n in BUILTIN_THEMES)
+              )
+            );
+          }
+          return;
+        } catch (err) {
+          lastError = err;
+          const type =
+            err && typeof err === "object" && "type" in err
+              ? (err as { type: unknown }).type
+              : undefined;
+          if (type !== "rpc.unavailable") break;
+        }
+      }
+      console.warn(
+        "[system-stats] could not load custom themes, using built-ins:",
+        lastError,
+      );
+    };
+    await reloadThemes();
 
     // Latest snapshot, re-rendered on every change.
     const [latest, setLatest] = createSignal<StatsSnapshot | null>(null);
@@ -616,7 +630,9 @@ export default Plugin.define({
           palette: true,
           slash: { name: "system-stats-theme" },
           run: () => {
-            void applyTheme(context, themeName, setTheme, themeNames);
+            void reloadThemes().then(() =>
+              applyTheme(context, themeName, setTheme, themeNames),
+            );
           },
         },
       ],
@@ -662,6 +678,10 @@ export default Plugin.define({
     // renders a custom JSX dialog; `dialog.set` sizes/centers it. Escape or a
     // click outside (or the close button) closes it via `dialog.clear`.
     const openSettings = () => {
+      // Lazily re-fetch: a TUI that started while the service was restarting
+      // can have an empty custom-theme list. `themeNames()` is reactive, so the
+      // chips update as soon as the RPC completes.
+      void reloadThemes();
       context.ui.dialog.set({ size: "medium", centered: true });
       context.ui.dialog.show(() => (
         <paletteCtx.Provider value={palette}>
