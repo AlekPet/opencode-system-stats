@@ -7,7 +7,9 @@ TUI, with a configurable refresh rate.
 ## Features
 
 - **VRAM** used / total, plus utilization and temperature (color-coded bands).
-- **RAM** used / total / free (free = available memory, incl. reclaimable cache).
+- **RAM** used / total / free (free = available memory, incl. reclaimable cache;
+  on **WSL2** read from the Windows host via PowerShell/CIM interop, on bare Linux
+  from `/proc/meminfo`).
 - **CPU load %** (two-sample delta on `/proc/stat`) and temperature. CPU temp is
   read cross-platform — LibreHardwareMonitor over HTTP on WSL2/Windows,
   `systeminformation` on bare Linux/macOS, sysfs as a last resort — and the
@@ -143,7 +145,10 @@ persisted across sessions (stored in the `system-stats` storage store):
 - **RPC contract** (`src/rpc.ts`) defines the shared JSON Schema.
 - **Host stats** (`src/stats.ts`) collect data on the server side:
   - GPU: `nvidia-smi --query-gpu=name,memory.used,memory.total,temperature.gpu,utilization.gpu --format=csv`
-  - RAM: `/proc/meminfo` (used = Total − Available, free = Available; MemFree is
+  - RAM: on **WSL2** — Windows host totals via PowerShell interop over WMI
+    (`Get-CimInstance Win32_OperatingSystem` → `TotalVisibleMemorySize` /
+    `FreePhysicalMemory`; used = total − free, 5 s TTL cache); on bare Linux —
+    `/proc/meminfo` (used = Total − Available, free = Available; MemFree is
     not used because it excludes reclaimable page cache)
   - CPU load: two `/proc/stat` samples ~150 ms apart
   - CPU temp: layered cascade — LHM over HTTP (WSL2/Windows sensor host),

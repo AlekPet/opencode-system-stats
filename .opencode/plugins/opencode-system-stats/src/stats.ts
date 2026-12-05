@@ -18,6 +18,11 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 
 const execFileAsync = promisify(execFile)
 
+// TTL cache for the Windows host RAM read (see readRamWindows) — the refresh
+// loop may tick as fast as every 200ms, which would spawn powershell.exe constantly.
+const RAM_WINDOWS_CACHE_MS = 5000
+let ramWindowsCache: { at: number; value: RamInfo } | null = null
+
 /**
  * Run a command and resolve its stdout. Async (promisified `execFile`) so the
  * event loop is never blocked by a synchronous spawn — the GPU read must not
@@ -93,6 +98,55 @@ async function readGpu(signal?: AbortSignal): Promise<GpuInfo> {
   }
 }
 
+// --- RAM: WSL2 -> Windows host totals, else /proc/meminfo ------------------------
+
+/**
+ * True when running inside a WSL distro. Signals: the kernel release string
+ * (e.g. `6.18.58.1-microsoft-standard-WSL2`) and the WSL_DISTRO_NAME env var.
+ */
+function isWsl(): boolean {
+  try {
+    const version = readFileSync("/proc/version", "utf8")
+    if (/microsoft-standard-WSL/i.test(version)) return true
+  } catch {
+    // unreadable /proc/version -> fall through to the env-var check
+  }
+  return Boolean(process.env.WSL_DISTRO_NAME?.trim() || process.env.WSL_INTEROP?.trim())
+}
+
+/**
+ * Windows host RAM via the WSL2 interop (powershell.exe -> CIM over WMI). Values
+ * come back in kB: TotalVisibleMemorySize = total physical memory, FreePhysicalMemory
+ * = free physical memory; used = total - free, so used + free === total. Returns
+ * zeros when the Windows side is unreachable (interop disabled, CIM error, timeout)
+ * so the caller can fall back to /proc/meminfo.
+ */
+async function readRamWindows(signal?: AbortSignal): Promise<RamInfo> {
+  const empty: RamInfo = { totalBytes: 0, usedBytes: 0, freeBytes: 0 }
+  // The refresh loop can tick as fast as every 200ms (settings presets); spawning
+  // powershell.exe each time would thrash the process table, so cache the host
+  // numbers for a few seconds (RAM usage is displayed at ~1s granularity anyway).
+  const cached = ramWindowsCache
+  if (cached && Date.now() - cached.at < RAM_WINDOWS_CACHE_MS) return cached.value
+  try {
+    const script =
+      "$o = Get-CimInstance -ClassName Win32_OperatingSystem; " +
+      "$t = [double]$o.TotalVisibleMemorySize; $f = [double]$o.FreePhysicalMemory; " +
+      "Write-Output ($t.ToString() + ' ' + $f.ToString())"
+    const out = await run("powershell.exe", ["-NoProfile", "-Command", script], signal, 15000)
+    const parts = out.trim().split(" ").map((s) => parseFloat(s))
+    const totalK = parts[0]
+    const freeK = parts[1]
+    if (!Number.isFinite(totalK) || !Number.isFinite(freeK) || totalK <= 0) return empty
+    const usedK = Math.max(0, totalK - freeK)
+    const value: RamInfo = { totalBytes: totalK * 1024, usedBytes: usedK * 1024, freeBytes: freeK * 1024 }
+    ramWindowsCache = { at: Date.now(), value }
+    return value
+  } catch {
+    return empty
+  }
+}
+
 /**
  * /proc/meminfo (values in kB -> *1024).
  *
@@ -103,8 +157,15 @@ async function readGpu(signal?: AbortSignal): Promise<GpuInfo> {
  * the user can actually allocate, and `usedBytes + freeBytes === totalBytes`.
  * Fall back to MemFree on kernels without MemAvailable (< 3.14).
  */
-function readRam(): RamInfo {
+async function readRam(signal?: AbortSignal): Promise<RamInfo> {
   const empty: RamInfo = { totalBytes: 0, usedBytes: 0, freeBytes: 0 }
+  if (isWsl()) {
+    // WSL2: report the Windows host memory (what Task Manager shows) instead of
+    // the Linux VM's allocated memory; fall back to /proc/meminfo when the
+    // Windows query fails (interop disabled, CIM unreachable, timeout, ...).
+    const fromWindows = await readRamWindows(signal)
+    if (fromWindows.totalBytes > 0) return fromWindows
+  }
   try {
     const text = readFileSync("/proc/meminfo", "utf8")
     const get = (key: string): number => {
@@ -380,7 +441,7 @@ async function readNet(signal?: AbortSignal): Promise<NetInfo> {
 
 export async function collectStats(signal?: AbortSignal): Promise<Stats> {
   const gpu = await readGpu(signal)
-  const ram = readRam()
+  const ram = await readRam(signal)
   const disks = await readDisks(signal)
   const temp = await readCpuTemp(signal)
   const load = await readCpuLoad(signal)
