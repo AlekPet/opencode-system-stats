@@ -337,6 +337,13 @@ export default Plugin.define({
       setSettings((draft) => {
         draft.theme = name;
       });
+    // A stored name can point at a custom theme that isn't loaded (RPC failed,
+    // YAML deleted, dir not set). Reading it directly made the panel title show
+    // "undefined" and left every settings chip unselected while the panel
+    // silently rendered the amber fallback palette. Resolve to an existing
+    // theme; keep the stored name so the original theme takes effect again as
+    // soon as a lazy reload finds it.
+    const currentTheme = (): string => (THEMES[themeName()] ? themeName() : "amber");
     // Persisted overlay offset from the top-left corner, in cells. Two numbers
     // replace the old single `Position` anchor: they give free placement
     // anywhere; the six corner presets in SettingsBody just set both at once.
@@ -425,7 +432,7 @@ export default Plugin.define({
     }>({ cols: 40, rows: 20 });
     // Resolved palette — re-derives whenever the theme changes. Falls back to a
     // built-in if a stored/custom name somehow isn't in the map.
-    const palette = () => THEMES[themeName()]?.p ?? BUILTIN_THEMES.amber.p;
+    const palette = () => THEMES[currentTheme()]?.p ?? BUILTIN_THEMES.amber.p;
     const refreshMs = () => {
       const ms = Number(settings.refreshMs);
       // Never hand `setInterval` a non-positive/NaN delay: `undefined` is
@@ -631,7 +638,7 @@ export default Plugin.define({
           slash: { name: "system-stats-theme" },
           run: () => {
             void reloadThemes().then(() =>
-              applyTheme(context, themeName, setTheme, themeNames),
+              applyTheme(context, currentTheme, setTheme, themeNames),
             );
           },
         },
@@ -686,7 +693,7 @@ export default Plugin.define({
       context.ui.dialog.show(() => (
         <paletteCtx.Provider value={palette}>
           <SettingsBody
-            themeName={themeName}
+            themeName={currentTheme}
             setTheme={setTheme}
             themeNames={themeNames}
             density={density}
@@ -736,7 +743,7 @@ export default Plugin.define({
                 refreshMs={refreshMs}
                 setRefreshMs={setRefreshMs}
                 palette={palette}
-                themeName={themeName}
+                themeName={currentTheme}
                 density={density}
                 setDensity={setDensity}
                 metrics={panelMetrics}
@@ -1017,7 +1024,7 @@ function Panel(props: {
             width={cols()}
             borderColor={palette().border}
             backgroundColor={palette().bg}
-            title={" " + safeString(THEMES[themeName()]?.label + " ")}
+            title={" " + safeString((THEMES[themeName()]?.label ?? themeName()) + " ")}
             onMouseUp={() => void openSettings()}
           >
             <Show when={showGpu()}>
